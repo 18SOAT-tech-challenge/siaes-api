@@ -1,0 +1,43 @@
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: siaes-db-migration
+  namespace: siaes
+  labels:
+    app.kubernetes.io/name: siaes-db-migration
+    app.kubernetes.io/part-of: siaes
+spec:
+  backoffLimit: 3
+  ttlSecondsAfterFinished: 600
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: siaes-db-migration
+        app.kubernetes.io/part-of: siaes
+    spec:
+      restartPolicy: OnFailure
+      containers:
+        - name: migration
+          # Substituído automaticamente pelo pipeline CI/CD ou via sed no deploy manual.
+          image: REPLACE_WITH_ECR_IMAGE_URI
+          imagePullPolicy: Always
+          args:
+            - "--migrate-only"
+          envFrom:
+            - configMapRef:
+                name: siaes-api-config
+            - secretRef:
+                name: siaes-api-secret
+          securityContext:
+            runAsNonRoot: true
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop:
+                - ALL
+          resources:
+            requests:
+              cpu: "100m"
+              memory: "256Mi"
+            limits:
+              cpu: "500m"
+              memory: "512Mi"

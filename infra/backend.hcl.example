@@ -1,0 +1,3 @@
+bucket = "siaes-tfstate-<seu-account-id>-us-east-1"
+key    = "siaes/prod/terraform.tfstate"
+region = "us-east-1"

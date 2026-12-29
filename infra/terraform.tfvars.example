@@ -1,0 +1,23 @@
+aws_region   = "us-east-1"
+project_name = "siaes"
+environment  = "prod"
+
+# Dimensionamento enxuto para estudos e demonstração do HPA
+eks_cluster_version     = "1.31"
+eks_node_instance_types = ["t3.medium"]
+eks_node_capacity_type  = "ON_DEMAND"
+eks_node_min_size       = 1
+eks_node_desired_size   = 1
+eks_node_max_size       = 2
+
+# Adicione ARNs IAM extras para permitir acesso kubectl local além da role criadora
+eks_admin_principal_arns = {
+  # local_admin = "arn:aws:iam::<ACCOUNT_ID>:user/<SEU_USUARIO>"
+}
+
+# Banco de dados gerenciado PostgreSQL 16 (privado)
+db_name           = "siaes_db"
+db_username       = "siaes_user"
+db_instance_class = "db.t4g.micro"
+db_multi_az       = false
+# db_password = "SUBSTITUA_POR_SENHA_FORTE_OU_PASSE_VIA_TF_VAR_db_password"

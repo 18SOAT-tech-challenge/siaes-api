@@ -484,3 +484,22 @@ $RECYCLE.BIN/
 
 # copilot
 .github/copilot-instructions.md
+
+# Terraform & Kubernetes (arquivos sensíveis e estado local)
+**/.terraform/*
+*.tfstate
+*.tfstate.*
+crash.log
+crash.*.log
+*.tfvars
+!*.tfvars.example
+*.tfvars.json
+backend.hcl
+override.tf
+override.tf.json
+*_override.tf
+*_override.tf.json
+.terraformrc
+terraform.rc
+kubeconfig
+k8s/secret.local.yaml

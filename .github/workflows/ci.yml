@@ -97,3 +97,51 @@ jobs:
 
     - name: Build Docker Image
       run: docker build -t siaes-api:ci -f src/SIAES.API/Dockerfile .
+
+  validate-infra-and-k8s:
+    name: Validate Terraform and Kubernetes
+    runs-on: ubuntu-latest
+
+    steps:
+    - name: Checkout Repository
+      uses: actions/checkout@v4
+
+    - name: Setup Terraform
+      uses: hashicorp/setup-terraform@v3
+      with:
+        terraform_version: 1.10.5
+        terraform_wrapper: false
+
+    - name: Terraform Format Check
+      run: terraform -chdir=infra fmt -check -recursive
+
+    - name: Terraform Validate (bootstrap)
+      run: |
+        terraform -chdir=infra/bootstrap init -backend=false
+        terraform -chdir=infra/bootstrap validate
+
+    - name: Terraform Validate (main stack)
+      run: |
+        terraform -chdir=infra init -backend=false
+        terraform -chdir=infra validate
+
+    - name: Validate Kubernetes YAML Manifests
+      run: |
+        python3 - <<'EOF'
+        import glob, sys, yaml
+        files = sorted(glob.glob("k8s/*.yaml"))
+        if not files:
+            sys.exit("Nenhum manifesto encontrado em k8s/")
+        for path in files:
+            with open(path, "r", encoding="utf-8") as f:
+                docs = list(yaml.safe_load_all(f))
+            for idx, doc in enumerate(docs):
+                if not isinstance(doc, dict):
+                    continue
+                for field in ("apiVersion", "kind", "metadata"):
+                    if field not in doc:
+                        sys.exit(f"{path} (doc {idx}): campo obrigatório '{field}' ausente")
+                if "name" not in doc["metadata"]:
+                    sys.exit(f"{path} (doc {idx}): metadata.name ausente")
+            print(f"OK: {path} ({len(docs)} documento(s))")
+        EOF

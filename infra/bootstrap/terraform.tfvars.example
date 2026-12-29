@@ -1,0 +1,5 @@
+aws_region          = "us-east-1"
+project_name         = "siaes"
+state_bucket_name    = "siaes-tfstate-<seu-account-id>-us-east-1"
+github_repository    = "18SOAT-tech-challenge/SIAES_API"
+create_oidc_provider = true

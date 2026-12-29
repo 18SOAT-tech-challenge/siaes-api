@@ -1,11 +1,18 @@
 using Asp.Versioning;
 using Microsoft.OpenApi;
+using SIAES.API.HealthChecks;
 using System.Reflection;
 
 namespace SIAES.API.Extensions;
 
 public static class ServiceExtensions
 {
+    public static void AddHealthCheckExtensions(this IServiceCollection services)
+    {
+        services.AddHealthChecks()
+            .AddCheck<DatabaseHealthCheck>("postgresql", tags: ["ready"]);
+    }
+
     public static void AddSwaggerExtensions(this IServiceCollection services)
     {
         services.AddSwaggerGen(c =>
@@ -14,7 +21,7 @@ public static class ServiceExtensions
             {
                 Title = "SIAES API",
                 Version = "v1",
-                Description = "Tech Challenge — Fase 1: MVP do back-end para gestão de oficinas mecânicas, aplicando Domain-Driven Design (DDD), arquitetura em camadas e práticas de Qualidade de Software.",
+                Description = "Tech Challenge — Fase 2: Evolução do back-end para gestão de oficinas mecânicas com Clean Architecture, DDD, Kubernetes (HPA), Terraform (AWS EKS/RDS/ECR) e CI/CD.",
             });
 
             var securityScheme = new OpenApiSecurityScheme

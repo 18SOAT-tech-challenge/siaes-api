@@ -1,0 +1,18 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: siaes-api-config
+  namespace: siaes
+  labels:
+    app.kubernetes.io/name: siaes-api
+    app.kubernetes.io/part-of: siaes
+data:
+  ASPNETCORE_ENVIRONMENT: "Production"
+  ASPNETCORE_URLS: "http://+:8080"
+  Swagger__Enabled: "true"
+  HttpsRedirection__Enabled: "false"
+  JwtSettings__Issuer: "SIAES.API"
+  JwtSettings__Audience: "SIAES.Clients"
+  JwtSettings__AccessTokenExpirationMinutes: "15"
+  JwtSettings__RefreshTokenExpirationDays: "7"
+  ResendSettings__FromEmail: "onboarding@resend.dev"

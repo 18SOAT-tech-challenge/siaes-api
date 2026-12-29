@@ -22,6 +22,7 @@
 - [Autenticação e Credenciais de Demonstração](#-autenticação-e-credenciais-de-demonstração)
 - [Estrutura do Projeto](#-estrutura-do-projeto)
 - [Documentação DDD e C4 Model](#-documentação-ddd-e-arquitetura-c4-model)
+- [Fase 2 — Infraestrutura (AWS, Kubernetes, Terraform e CI/CD)](#-fase-2--infraestrutura-aws-kubernetes-terraform-e-cicd)
 - [Vídeo da Entrega](#-vídeo-da-entrega)
 - [Autores](#-autores)
 
@@ -413,6 +414,19 @@ A API utiliza autenticação JWT com controle de acesso por perfis (`Roles`): `A
 │   ├── Domain.UnitTests/                   # 186 testes de regras e invariantes de domínio
 │   ├── Application.UnitTests/              # 121 testes unitários dos Casos de Uso
 │   └── IntegrationTests/                   # 99 testes de integração (endpoints REST com WebApplicationFactory, segurança, notificações e arquitetura)
+├── .github/
+│   └── workflows/
+│       ├── ci.yml                          # CI: Build, testes, SonarCloud, Docker e validação Terraform/K8s
+│       ├── terraform-infra.yml             # Provisionamento AWS via Terraform + GitHub OIDC
+│       └── cd-deploy.yml                   # CD: Build/Push ECR, Secret sync, Migration Job e deploy EKS
+├── infra/                                  # Scripts Terraform (AWS VPC, EKS, RDS PostgreSQL 16, ECR, Helm Addons)
+│   ├── bootstrap/                          # Remote State S3 (lock nativo) e GitHub Actions OIDC Role
+│   └── README.md                           # Inventário de recursos, custos e guia Terraform
+├── k8s/                                    # Manifestos Kubernetes (Namespace, ConfigMap, Secret, Job, Deployment, Service, Ingress, HPA)
+│   └── README.md                           # Guia de deploy manual e demonstração do HPA
+├── scripts/
+│   └── load-test/
+│       └── hpa-stress-test.js              # Teste de carga k6 para validação do auto-scaling (HPA)
 ├── docker-compose.yml                      # Orquestração base dos containers (API + PostgreSQL)
 ├── docker-compose.override.yml             # Ajustes locais: portas, ambiente Development e connection string
 ├── SIAES.slnx                              # Arquivo de solução moderno .NET
@@ -444,6 +458,61 @@ A documentação detalhada de **Domain-Driven Design** e **Arquitetura (C4 Model
 | **[ADR 001 — Banco de Dados](docs/adrs/adr-001-escolha-do-banco-de-dados.md)** | ADR | Análise comparativa e justificativa da escolha do PostgreSQL |
 
 > 📁 Os arquivos originais editáveis do Draw.io estão disponíveis na pasta [`docs/architecture/drawio/`](docs/architecture/drawio/).
+
+---
+
+## ☁️ Fase 2 — Infraestrutura (AWS, Kubernetes, Terraform e CI/CD)
+
+Na **Fase 2**, o **SIAES** foi evoluído para operar com alta disponibilidade, provisionamento automatizado (**IaC**), entrega contínua (**CI/CD**) e escalabilidade dinâmica em nuvem **AWS**:
+
+### Arquitetura Cloud & Kubernetes
+
+```mermaid
+flowchart TB
+    Client["Clientes / Insomnia / Swagger / k6"] --> NLB["AWS NLB (Internet-Facing)"]
+    subgraph VPC["AWS VPC (10.0.0.0/16 — us-east-1, 2 AZs)"]
+        subgraph Pub["Subnets Públicas"]
+            NLB
+            NAT["NAT Gateway (1x)"]
+        end
+        subgraph Priv["Subnets Privadas"]
+            subgraph EKS["Amazon EKS v1.31 (1..2x t3.medium)"]
+                NGINX["NGINX Ingress Controller (Helm)"]
+                SVC["Service ClusterIP (:80 -> :8080)"]
+                PODS["Deployment siaes-api (.NET 10)"]
+                JOB["Job siaes-db-migration (--migrate-only)"]
+                HPA["HPA v2 (min 1 / max 4 | CPU 70% / Mem 80%)"]
+                MS["Metrics Server (Helm)"]
+                NGINX --> SVC --> PODS
+                HPA -.-> MS
+                HPA -.-> PODS
+            end
+            RDS[("Amazon RDS PostgreSQL 16 (Privado, SSL)")]
+        end
+    end
+    ECR["Amazon ECR (siaes-api)"] -. "Image Pull" .-> PODS
+    ECR -. "Image Pull" .-> JOB
+    PODS -->|"5432/TLS"| RDS
+    JOB -->|"5432/TLS"| RDS
+    PODS -->|"HTTPS via NAT"| Resend["Resend Email API"]
+    NLB --> NGINX
+```
+
+### Fluxo de CI/CD (GitHub Actions + OIDC)
+
+```mermaid
+flowchart LR
+    PR["PR / Push"] --> CI["ci.yml<br/>Build + Testes + SonarCloud<br/>Docker + Validate TF/K8s"]
+    PR -->|"PR (plan) / Manual (apply/destroy)"| TF["terraform-infra.yml<br/>GitHub OIDC + S3 State"]
+    PR -->|"Push main / Manual"| CD["cd-deploy.yml<br/>Test → ECR Push → Secret Sync<br/>Migration Job → K8s Rollout"]
+    TF --> AWS["AWS VPC / EKS / RDS / ECR"]
+    CD --> AWS
+```
+
+### Guias Rápidos
+- **Terraform & AWS**: [`infra/README.md`](infra/README.md) (bootstrap S3/OIDC, recursos criados, custos e passo a passo de `plan`/`apply`/`destroy`).
+- **Kubernetes & HPA**: [`k8s/README.md`](k8s/README.md) (manifestos, deploy manual, criação segura de Secrets e troubleshooting).
+- **Teste de Carga (HPA)**: [`scripts/load-test/hpa-stress-test.js`](scripts/load-test/hpa-stress-test.js) (execução local ou via `grafana/k6` no Docker).
 
 ---
 
