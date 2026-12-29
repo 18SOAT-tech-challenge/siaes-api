@@ -509,9 +509,20 @@ flowchart LR
     CD --> AWS
 ```
 
+### Justificativa da Arquitetura e Decisões Técnicas
+
+As escolhas da Fase 2 buscaram equilibrar **boas práticas de arquitetura cloud-native**, **segurança** e **controle de custos (FinOps)** para um ambiente de estudos:
+
+- **EKS + RDS PostgreSQL gerenciados (separação *stateless* × *stateful*)**: mantém a API escalável e descartável em pods Kubernetes enquanto o banco permanece fora do cluster, privado, criptografado e com SSL forçado (`rds.force_ssl = 1`), dando continuidade à [ADR 001](docs/adrs/adr-001-escolha-do-banco-de-dados.md).
+- **Isolamento de rede com FinOps**: VPC dedicada em 2 AZs com subnets públicas, privadas e de banco; uso consciente de **1 NAT Gateway** e **1–2 nodes `t3.medium`** para reduzir custo durante estudos/demonstração (~US\$ 0,23/h), mantendo a infraestrutura parametrizada para produção Multi-AZ.
+- **Terraform modular com S3 native locking (`use_lockfile = true`)**: usa módulos oficiais `terraform-aws-modules` (VPC, EKS, RDS) e locking nativo no S3 (Terraform `≥ 1.10`), eliminando a tabela DynamoDB extra.
+- **Segurança sem chaves estáticas**: autenticação **GitHub OIDC** (tokens efêmeros) no CI/CD, Secrets fora do Git (template com placeholders em `k8s/secret.yaml` sincronizado no deploy) e containers executados como usuário não-root (`drop: ALL`).
+- **NGINX Ingress Controller (portabilidade)**: exposto via único AWS NLB, mantendo os manifestos `/k8s` agnósticos de provedor e evitando múltiplos Load Balancers.
+- **Resiliência no ciclo de vida da aplicação**: migrations EF Core em **Kubernetes `Job` (`--migrate-only`)** para evitar *race conditions*, 3 probes separadas (`startup`, `/health/live` sem banco e `/health/ready` validando PostgreSQL) e **HPA `v2`** assimétrico (`1 → 4` réplicas, `scaleUp` 15s / `scaleDown` 120s).
+
 ### Guias Rápidos
-- **Terraform & AWS**: [`infra/README.md`](infra/README.md) (bootstrap S3/OIDC, recursos criados, custos e passo a passo de `plan`/`apply`/`destroy`).
-- **Kubernetes & HPA**: [`k8s/README.md`](k8s/README.md) (manifestos, deploy manual, criação segura de Secrets e troubleshooting).
+- **Terraform & AWS**: [`infra/README.md`](infra/README.md) (decisões detalhadas, bootstrap S3/OIDC, recursos criados, custos e passo a passo de `plan`/`apply`/`destroy`).
+- **Kubernetes & HPA**: [`k8s/README.md`](k8s/README.md) (justificativa dos manifestos, deploy manual, criação segura de Secrets e troubleshooting).
 - **Teste de Carga (HPA)**: [`scripts/load-test/hpa-stress-test.js`](scripts/load-test/hpa-stress-test.js) (execução local ou via `grafana/k6` no Docker).
 
 ---

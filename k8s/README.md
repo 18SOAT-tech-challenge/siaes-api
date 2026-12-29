@@ -19,7 +19,26 @@ Este diretório contém todos os manifestos declarativos para executar a **SIAES
 
 ---
 
-## 2. Pré-requisitos
+## 2. Decisões Arquiteturais e Justificativas dos Manifestos
+
+Cada manifesto em `/k8s` foi desenhado seguindo práticas de produção (*12-Factor App*, segurança mínima e resiliência) adaptadas ao perfil enxuto de estudos:
+
+| Escolha no Manifesto | Por que foi feita | Risco / Problema evitado |
+| :--- | :--- | :--- |
+| **`Namespace` dedicado (`siaes`)** | Isola todos os workloads, configurações e políticas do projeto dentro do cluster EKS. | Evita colisão de nomes no namespace `default` e permite limpeza rápida e segura (`kubectl delete -f k8s/namespace.yaml`). |
+| **Separação `ConfigMap` vs. `Secret` (template seguro)** | Segue o princípio *12-Factor App*: a mesma imagem Docker roda em dev, homologação e produção apenas trocando variáveis. O [`secret.yaml`](secret.yaml) versionado contém somente placeholders (`REPLACE_WITH_*`); valores reais entram via CI/CD (GitHub Secrets + endpoint RDS) ou `kubectl`. | Impede vazamento de senhas, chaves JWT, chave LGPD e token Resend no histórico do Git. |
+| **Migrations EF Core via `Job` (`--migrate-only`)** | Executa as migrations e o seed idempotente uma única vez antes do rollout do Deployment, usando a mesma imagem ECR. Em ambiente local (`IsDevelopment()`), a migração automática continua ativa para não atrapalhar o `docker-compose`. | Evita *race conditions* de DDL quando múltiplas réplicas sobem simultaneamente ou durante um *scale-up* do HPA, além de impedir o deploy de subir código novo se a migration falhar. |
+| **`RollingUpdate` (`maxUnavailable: 0`, `maxSurge: 1`) + `topologySpreadConstraints`** | Sobe o novo pod e aguarda ficar `Ready` antes de encerrar o antigo, distribuindo réplicas entre zonas quando houver múltiplos nodes. | Garante deploy sem indisponibilidade (*zero-downtime*) e prepara a aplicação para alta disponibilidade multi-AZ. |
+| **`securityContext` não-root + `capabilities.drop: ["ALL"]`** | Alinhado ao `USER $APP_UID` do `Dockerfile` Alpine, impede execução como `root` e bloqueia escalonamento de privilégios (`allowPrivilegeEscalation: false`). | Reduz o impacto de uma eventual vulnerabilidade de execução remota de código dentro do container. |
+| **3 Probes separadas (`startup`, `liveness`, `readiness`)** | O `startupProbe` dá margem ao boot do .NET; o `livenessProbe` (`/health/live`) checa apenas se o processo Kestrel responde; já o `readinessProbe` (`/health/ready`) verifica conectividade real com o PostgreSQL. | Se o `livenessProbe` consultasse o banco, uma oscilação momentânea do RDS causaria reinicialização em cascata (`CrashLoopBackOff`). Separando as probes, o pod apenas sai do roteamento até o banco voltar. |
+| **`Service` `ClusterIP` + `Ingress` NGINX** | Mantém os pods acessíveis apenas internamente na rede do cluster, centralizando a exposição externa no Ingress Controller (`ingressClassName: nginx`). | Reduz exposição direta dos pods, simplifica regras L7 (timeouts, payload máximo de `10m`) e mantém os manifestos portáveis entre nuvens. |
+| **HPA `autoscaling/v2` (`1 → 4` réplicas, CPU 70% / Mem 80%)** | Usa `requests` enxutos (`100m` CPU / `128Mi` RAM) e política assimétrica: **`scaleUp` rápido** (`stabilizationWindowSeconds: 15`) e **`scaleDown` conservador** (`120s`). | Permite absorver picos rapidamente sem *flapping* (sobe/desce constante). O dimensionamento enxuto também evita pods `Pending` em 1 único node `t3.medium` e torna a demonstração de escala rápida e previsível no vídeo. |
+
+> **Observação sobre `Swagger__Enabled=true` e `HttpsRedirection__Enabled=false`**: no Kubernetes, o Swagger permanece ativo via ConfigMap para facilitar a inspeção e o consumo da API pelos avaliadores (sem exigir `ASPNETCORE_ENVIRONMENT=Development`). O redirecionamento HTTPS da aplicação é desligado porque a terminação/exposição HTTP externa é tratada na borda pelo NGINX Ingress/NLB.
+
+---
+
+## 3. Pré-requisitos
 
 - Cluster EKS provisionado via [`/infra`](../infra/README.md) (com `metrics-server` e `ingress-nginx` ativos).
 - Imagem publicada no **Amazon ECR**.
@@ -30,7 +49,7 @@ Este diretório contém todos os manifestos declarativos para executar a **SIAES
 
 ---
 
-## 3. Deploy Manual Passo a Passo
+## 4. Deploy Manual Passo a Passo
 
 > No fluxo automatizado, todas as etapas abaixo são executadas pelo workflow [`.github/workflows/cd-deploy.yml`](../.github/workflows/cd-deploy.yml).
 
@@ -86,7 +105,7 @@ echo "Ready:   http://${NLB_DNS}/health/ready"
 
 ---
 
-## 4. Demonstração e Teste de Escalabilidade Automática (HPA)
+## 5. Demonstração e Teste de Escalabilidade Automática (HPA)
 
 1. **Em um terminal**, acompanhe o HPA e os pods em tempo real:
    ```bash
@@ -108,7 +127,7 @@ echo "Ready:   http://${NLB_DNS}/health/ready"
 
 ---
 
-## 5. Troubleshooting Rápido
+## 6. Troubleshooting Rápido
 
 ```bash
 # Logs da aplicação

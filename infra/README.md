@@ -59,7 +59,28 @@ flowchart TB
 
 ---
 
-## 3. Inventário de Recursos Criados
+## 3. Decisões Arquiteturais e Justificativas (Por que esta arquitetura?)
+
+Esta seção registra o racional técnico e os *trade-offs* por trás de cada escolha de infraestrutura da Fase 2 — unindo boas práticas de produção com controle consciente de custos (**FinOps**) para um ambiente acadêmico de estudos.
+
+| Decisão | Por que escolhemos esta abordagem | Alternativa considerada / Trade-off |
+| :--- | :--- | :--- |
+| **AWS (`EKS + RDS + ECR`)** | Entrega um ambiente real de nuvem com orquestração gerenciada, registry privado e banco de dados gerenciado, permitindo validar o ciclo completo de IaC e CI/CD via GitHub Actions. | Cluster local (`Kind`/`Minikube`) teria custo zero, mas não validaria provisionamento real de rede, IAM, Load Balancer e deploy contínuo em nuvem. |
+| **Amazon EKS + Managed Node Group privado + Access Entries** | A AWS gerencia o control plane, patches do SO dos nodes e escalonamento horizontal de máquinas. O uso de *EKS Access Entries* substitui o legado `aws-auth` ConfigMap por IAM nativo e auditável. | Nodes *self-managed* exigem manutenção manual; Fargate adiciona complexidade em add-ons e limita flexibilidade de daemonsets/métricas. |
+| **Amazon RDS PostgreSQL 16 privado com SSL forçado** | Separa camada *stateless* (API no Kubernetes) da camada *stateful* (dados), garantindo backups automáticos, criptografia em repouso, `rds.force_ssl = 1` e Security Group aceitando TCP `5432` **apenas** dos worker nodes EKS (alinhado à [ADR 001](../docs/adrs/adr-001-escolha-do-banco-de-dados.md)). | Banco em pod Kubernetes (`StatefulSet` + PVC) reduziria custo em ~US\$ 0,02/h, porém acoplaria persistência e manutenção ao ciclo de vida do cluster. |
+| **VPC em 2 AZs + 1 NAT Gateway + 1–2 nodes `t3.medium`** | Isola workloads e banco em subnets privadas com saída controlada à internet (para API Resend e pull de imagens). Optou-se por **1 NAT Gateway** e **1 node inicial (`max 2`)** para reduzir custos em ~50% durante estudos e testes, mantendo a topologia pronta para escalar. | Em produção crítica, usaria-se 1 NAT Gateway por AZ, `min 2` nodes em AZs distintas e RDS Multi-AZ — basta ajustar variáveis em [`variables.tf`](variables.tf). |
+| **Módulos oficiais (`terraform-aws-modules`) + separação `/infra/bootstrap`** | Reutiliza módulos amplamente testados pela comunidade para VPC, EKS e RDS (menos código propenso a erro e aderente a boas práticas AWS). Separar `/bootstrap` evita o dilema "ovo e galinha" do backend remoto S3 e do provedor OIDC. | Escrever dezenas de recursos crus em HCL aumentaria a verbosidade sem ganho funcional para o objetivo da fase. |
+| **Backend S3 com `use_lockfile = true` (Terraform ≥ 1.10)** | Habilita *remote state* compartilhado, versionado e criptografado com *state locking* nativo via *conditional writes* (`.tflock`) diretamente no S3. | Elimina a necessidade de provisionar e manter uma tabela DynamoDB extra apenas para lock do Terraform. |
+| **GitHub Actions OIDC (sem chaves estáticas)** | O GitHub troca um JWT efêmero por credenciais temporárias da AWS via `sts:AssumeRoleWithWebIdentity`, com Trust Policy restrita ao repositório autorizado. | Evita armazenar `AWS_ACCESS_KEY_ID` e `AWS_SECRET_ACCESS_KEY` de longa duração em Secrets do GitHub, reduzindo drasticamente a superfície de ataque. |
+| **NGINX Ingress Controller (Helm) sobre AWS NLB** | Fornece camada L7 agnóstica de nuvem (`ingressClassName: nginx`), permitindo migrar os manifestos de `/k8s` para GKE/AKS/Kind com impacto mínimo, além de concentrar roteamento em um único AWS NLB. | Um `Service type: LoadBalancer` por API geraria múltiplos NLBs (custo maior); o AWS Load Balancer Controller (ALB) traria maior acoplamento à AWS e exigiria mais IAM/CRDs. |
+| **`metrics-server` com `--metric-resolution=15s`** | Reduz o intervalo de coleta de métricas de CPU/Memória para que o HPA reaja rapidamente durante picos reais e na demonstração em vídeo. | O intervalo padrão (`60s`) atrasaria a percepção de escala em testes curtos de carga. |
+| **Governança de custos no `terraform-infra.yml`** | O workflow executa `plan` em Pull Requests, mas exige disparo manual (`workflow_dispatch`) para `apply` e confirmação explícita (`DESTROY`) para `destroy`, com limpeza prévia de Ingress/namespace para evitar NLBs/ENIs órfãs. | Executar `apply` automático em todo push na `main` manteria recursos pagos ativos involuntariamente após cada commit. |
+
+> **Nota sobre custo × segurança**: `skip_final_snapshot = true`, `deletion_protection = false` e `force_delete = true` no ECR foram adotados intencionalmente para permitir `terraform destroy` limpo e repetível após testes e gravação do vídeo. Em produção real, esses flags devem ser invertidos.
+
+---
+
+## 4. Inventário de Recursos Criados
 
 ### Stack `/infra/bootstrap` (executado 1 única vez)
 
@@ -86,7 +107,7 @@ flowchart TB
 
 ---
 
-## 4. Estimativa de Custos AWS (`us-east-1`)
+## 5. Estimativa de Custos AWS (`us-east-1`)
 
 Valores aproximados **com toda a infraestrutura ativa**:
 
@@ -101,7 +122,7 @@ Valores aproximados **com toda a infraestrutura ativa**:
 
 ---
 
-## 5. Pré-requisitos
+## 6. Pré-requisitos
 
 - **AWS CLI v2** autenticado (`aws configure` e `aws sts get-caller-identity`).
 - **Terraform >= 1.10.0** (ou uso via container `hashicorp/terraform:1.10.5`).
@@ -110,7 +131,7 @@ Valores aproximados **com toda a infraestrutura ativa**:
 
 ---
 
-## 6. Passo a Passo de Provisionamento
+## 7. Passo a Passo de Provisionamento
 
 ### Passo 1 — Executar o Bootstrap (1 única vez)
 
@@ -185,7 +206,7 @@ kubectl get pods -n kube-system -l app.kubernetes.io/name=metrics-server
 
 ---
 
-## 7. Destruição Segura (`terraform destroy`)
+## 8. Destruição Segura (`terraform destroy`)
 
 > [!WARNING]
 > **Sempre remova os recursos Kubernetes/Ingress antes de destruir o Terraform.** Isso evita que o AWS NLB e suas ENIs fiquem órfãos bloqueando a exclusão da VPC.
