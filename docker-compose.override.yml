@@ -1,17 +1,18 @@
 services:
   siaes-db:
     ports:
-      - "5432:5432"
-    environment:
-      POSTGRES_DB: siaes_db
-      POSTGRES_USER: siaes_user
-      POSTGRES_PASSWORD: siaes_password
+      - "${POSTGRES_PORT:-5432}:5432"
 
   siaes-api:
     ports:
-      - "8082:8080"
-      # - "44343:8081"
+      - "${API_PORT:-8082}:8080"
     environment:
-      - ASPNETCORE_ENVIRONMENT=Development
-      # - ASPNETCORE_URLS=https://+:8081;http://+:8080
-      - ConnectionStrings__DefaultConnection=Host=siaes-db;Port=5432;Database=siaes_db;Username=siaes_user;Password=siaes_password
+      ASPNETCORE_ENVIRONMENT: Development
+      ASPNETCORE_URLS: http://+:8080
+      ResendSettings__ApiToken: ${RESEND_API_TOKEN:-}
+      ResendSettings__FromEmail: ${RESEND_FROM_EMAIL:-onboarding@resend.dev}
+    healthcheck:
+      interval: 10s
+      timeout: 5s
+      retries: 6
+      start_period: 15s
